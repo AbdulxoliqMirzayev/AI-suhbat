@@ -1,81 +1,111 @@
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-const captionEl = document.getElementById("caption");
-const uzbekEl = document.getElementById("uzbek");
-const answerEl = document.getElementById("answer");
-const answerUzbekEl = document.getElementById("answerUzbek");
-const statusEl = document.getElementById("status");
-const sttModeEl = document.getElementById("sttMode");
-const startBtn = document.getElementById("startBtn");
-const micToggleBtn = document.getElementById("micToggleBtn");
-const clearBtn = document.getElementById("clearBtn");
-const copyBtn = document.getElementById("copyBtn");
-const nowBtn = document.getElementById("nowBtn");
-const langSelect = document.getElementById("langSelect");
+const els = {
+  micBtn: document.getElementById("micBtn"),
+  clearBtn: document.getElementById("clearBtn"),
+  language: document.getElementById("language"),
+  liveDot: document.getElementById("liveDot"),
+  connection: document.getElementById("connection"),
+  questionText: document.getElementById("questionText"),
+  questionUz: document.getElementById("questionUz"),
+  answerEn: document.getElementById("answerEn"),
+  answerUz: document.getElementById("answerUz"),
+  sourceBadge: document.getElementById("sourceBadge"),
+  scoreEn: document.getElementById("scoreEn"),
+  scoreUz: document.getElementById("scoreUz"),
+  statusText: document.getElementById("statusText"),
+  sessionCount: document.getElementById("sessionCount"),
+  clock: document.getElementById("clock"),
+  particles: document.getElementById("particles")
+};
 
+let ws = null;
+let reconnectTimer = null;
 let recognition = null;
 let listening = false;
-let paused = false;
-let micEnabled = false;
-let finalTranscript = "";
-let latestCaption = "";
-let lastSent = "";
-let silenceTimer = null;
-let requestInFlight = false;
-let sttMode = "browser";
+let useRecorderFallback = false;
+let accumulatedFinal = "";
+let currentInterim = "";
+let lastSubmitted = "";
+let finalDebounce = null;
+let sessionCount = 0;
 let mediaStream = null;
 let mediaRecorder = null;
-let audioChunks = [];
 let audioContext = null;
 let analyser = null;
-let silenceCheckTimer = null;
-let segmentStartedAt = 0;
-let lastVoiceAt = 0;
+let silenceTimer = null;
 let heardSpeech = false;
-let recorderStopping = false;
+let lastVoiceAt = 0;
+let recorderMimeType = "audio/webm";
+const typeTimers = new Map();
 
-const CONFIG = window.INTERVIEW_CONFIG || {};
-const INTERIM_SILENCE_MS = Number(CONFIG.interimSilenceMs || 450);
-const FINAL_SILENCE_MS = Number(CONFIG.finalSilenceMs || 180);
-const RESTART_DELAY_MS = Number(CONFIG.restartDelayMs || 80);
-const RECORDER_SILENCE_MS = 700;
-const RECORDER_MAX_MS = 12000;
-const MIN_AUDIO_BYTES = 1400;
-const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-
-function setStatus(text, mode = "ready") {
-  statusEl.textContent = text;
-  statusEl.dataset.mode = mode;
+function wsUrl() {
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  return `${scheme}://${location.host}/ws`;
 }
 
-function setSttMode(text) {
-  if (sttModeEl) {
-    sttModeEl.textContent = text;
+function connectWs() {
+  ws = new WebSocket(wsUrl());
+  ws.binaryType = "arraybuffer";
+
+  ws.onopen = () => {
+    els.connection.textContent = "WebSocket ulandi";
+    sendJson({ type: "language", language: els.language.value });
+  };
+
+  ws.onclose = () => {
+    els.connection.textContent = "WebSocket qayta ulanmoqda...";
+    reconnectTimer = setTimeout(connectWs, 3000);
+  };
+
+  ws.onerror = () => {
+    els.connection.textContent = "WebSocket xatosi";
+  };
+
+  ws.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    handleMessage(data);
+  };
+}
+
+function sendJson(payload) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
   }
 }
 
-function setText(el, text, emptyText) {
-  el.textContent = text || emptyText;
-  el.classList.toggle("empty", !text);
+function sendBytes(blob) {
+  if (ws && ws.readyState === WebSocket.OPEN && blob.size > 0) {
+    ws.send(blob);
+  }
 }
 
-function resetSilenceTimer(delayMs = INTERIM_SILENCE_MS) {
-  window.clearTimeout(silenceTimer);
-  silenceTimer = window.setTimeout(sendQuestion, delayMs);
+function handleMessage(data) {
+  if (data.type === "partial") {
+    updateQuestion(data.text, true);
+  } else if (data.type === "transcript") {
+    updateQuestion(data.text, false);
+  } else if (data.type === "transcribing") {
+    setStatus("Holat: audio matnga aylantirilmoqda...");
+  } else if (data.type === "processing") {
+    showLoading();
+  } else if (data.type === "answer") {
+    showAnswer(data.data);
+  } else if (data.type === "error") {
+    setStatus(`Xatolik: ${data.message || "noma'lum"}`);
+  }
 }
 
 function normalize(text) {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function boostTechTerms(text) {
+function cleanTechTerms(text) {
   return normalize(text)
     .replace(/\br\s*a\s*g\b/gi, "RAG")
     .replace(/\brag\b/gi, "RAG")
     .replace(/\blang\s*chain\b/gi, "LangChain")
     .replace(/\bn\s*8\s*n\b/gi, "n8n")
-    .replace(/\bn\s*eight\s*n\b/gi, "n8n")
-    .replace(/\bmake dot com\b/gi, "Make")
     .replace(/\bcommon\s*voice\b/gi, "Common Voice")
     .replace(/\bwhisper\s*medium\b/gi, "Whisper Medium")
     .replace(/\bwer\b/gi, "WER")
@@ -84,296 +114,113 @@ function boostTechTerms(text) {
     .replace(/\blo\s*ra\b/gi, "LoRA")
     .replace(/\bq\s*lo\s*ra\b/gi, "QLoRA")
     .replace(/\bopen\s*ai\b/gi, "OpenAI")
-    .replace(/\bfast\s*api\b/gi, "FastAPI")
-    .replace(/\btensor\s*flow\b/gi, "TensorFlow")
-    .replace(/\bpie\s*line\b/gi, "pipeline")
-    .replace(/\b\u0440\u0430\u0433\b/gi, "RAG")
-    .replace(/\b\u043b\u0430\u043d\u0433\s*\u0447\u0435\u0439\u043d\b/gi, "LangChain")
-    .replace(/\b\u0434\u043e\u043a\u0435\u0440\b/gi, "Docker")
-    .replace(/\b\u043e\u043f\u0435\u043d\s*\u0430\u0438\b/gi, "OpenAI");
+    .replace(/\bfast\s*api\b/gi, "FastAPI");
 }
 
-function bestAlternative(result) {
-  let best = result[0];
-  for (let i = 1; i < result.length; i += 1) {
-    if ((result[i].confidence || 0) > (best.confidence || 0)) {
-      best = result[i];
+function updateQuestion(text, live) {
+  const cleaned = cleanTechTerms(text);
+  if (!cleaned) return;
+  els.questionText.textContent = cleaned;
+  els.questionText.classList.remove("empty");
+  els.questionText.style.color = live ? "var(--accent)" : "var(--text)";
+}
+
+function scheduleFinalSubmit() {
+  clearTimeout(finalDebounce);
+  finalDebounce = setTimeout(() => {
+    const finalText = cleanTechTerms(accumulatedFinal);
+    if (finalText.split(" ").length >= 2 && finalText !== lastSubmitted) {
+      lastSubmitted = finalText;
+      sendJson({ type: "final_transcript", text: finalText });
+      accumulatedFinal = "";
+      currentInterim = "";
     }
-  }
-  return best.transcript;
+  }, 850);
 }
 
-function canUseBrowserSpeech() {
-  return Boolean(SpeechRecognition) && !IS_MOBILE;
-}
-
-function ensureRecognition() {
-  if (!SpeechRecognition) {
-    return null;
-  }
-
-  if (recognition) {
-    return recognition;
+function startSpeechRecognition() {
+  if (!SpeechRecognition || useRecorderFallback) {
+    startRecorderFallback().catch((error) => setStatus(`Mic xatosi: ${error.message}`));
+    return;
   }
 
   recognition = new SpeechRecognition();
-  recognition.lang = langSelect ? langSelect.value : "en-US";
   recognition.continuous = true;
   recognition.interimResults = true;
+  recognition.lang = els.language.value;
   recognition.maxAlternatives = 3;
 
   recognition.onstart = () => {
-    listening = true;
-    micEnabled = true;
-    paused = false;
-    startBtn.textContent = "LISTENING";
-    startBtn.disabled = true;
-    micToggleBtn.disabled = false;
-    micToggleBtn.textContent = "MIC OFF";
-    setSttMode("STT: browser live captions");
-    setStatus("LISTENING", "live");
+    setListeningUi(true, "Holat: tinglayapman...");
   };
 
   recognition.onerror = (event) => {
-    setStatus(event.error.toUpperCase(), "error");
-    if (["network", "service-not-allowed", "language-not-supported"].includes(event.error)) {
-      listening = false;
-      try {
-        recognition.stop();
-      } catch (_error) {
-        // Ignore browser-specific duplicate stop errors.
-      }
-      if (micEnabled) {
-        startRecorderMic();
-      }
+    if (["network", "not-allowed", "service-not-allowed"].includes(event.error)) {
+      useRecorderFallback = true;
+      stopSpeechRecognition(false);
+      startRecorderFallback();
+      return;
     }
+    setStatus(`STT xatosi: ${event.error}`);
   };
 
   recognition.onend = () => {
-    if (micEnabled && listening && !paused) {
-      window.setTimeout(() => recognition.start(), RESTART_DELAY_MS);
-      return;
+    if (listening && !useRecorderFallback) {
+      setTimeout(() => recognition.start(), 300);
     }
-    startBtn.textContent = "START MIC";
-    startBtn.disabled = false;
-    micToggleBtn.disabled = !recognition;
-    micToggleBtn.textContent = "MIC ON";
-    setStatus(micEnabled ? "READY" : "MIC OFF", micEnabled ? "ready" : "muted");
   };
 
   recognition.onresult = (event) => {
-    let interim = "";
-    let hasFinal = false;
+    currentInterim = "";
     for (let i = event.resultIndex; i < event.results.length; i += 1) {
-      const text = bestAlternative(event.results[i]);
-      if (event.results[i].isFinal) {
-        finalTranscript = boostTechTerms(`${finalTranscript} ${text}`);
-        hasFinal = true;
+      const result = event.results[i];
+      const transcript = result[0].transcript;
+      if (result.isFinal) {
+        accumulatedFinal = cleanTechTerms(`${accumulatedFinal} ${transcript}`);
+        scheduleFinalSubmit();
       } else {
-        interim = `${interim} ${text}`;
+        currentInterim = `${currentInterim} ${transcript}`;
       }
     }
 
-    latestCaption = boostTechTerms(`${finalTranscript} ${interim}`);
-    if (latestCaption) {
-      setText(captionEl, latestCaption, "");
-      setStatus("CAPTIONING", "live");
-      resetSilenceTimer(hasFinal ? FINAL_SILENCE_MS : INTERIM_SILENCE_MS);
+    const display = cleanTechTerms(`${accumulatedFinal} ${currentInterim}`);
+    if (display) {
+      updateQuestion(display, true);
+      sendJson({ type: "partial", text: display });
     }
   };
 
-  return recognition;
-}
-
-async function sendQuestion() {
-  const question = boostTechTerms(latestCaption || finalTranscript);
-  if (!question || question.split(" ").length < 2 || question === lastSent || requestInFlight) {
-    return;
-  }
-
-  lastSent = question;
-  requestInFlight = true;
-  finalTranscript = "";
-  latestCaption = "";
-  setStatus("GPT WRITING", "thinking");
-  setText(uzbekEl, "Tarjima yozilmoqda...", "");
-  setText(answerEl, "Professional javob tayyorlanmoqda...", "");
-  setText(answerUzbekEl, "Javob tarjimasi tayyorlanmoqda...", "");
-
   try {
-    await streamAnswer(question);
-    setStatus("LISTENING", "live");
+    recognition.start();
   } catch (error) {
-    setText(answerEl, `Network error: ${error.message}`, "");
-    setStatus("ERROR", "error");
-  } finally {
-    requestInFlight = false;
+    setStatus(`STT start xatosi: ${error.message}`);
   }
 }
 
-async function streamAnswer(question) {
-  const response = await fetch("/api/answer-stream", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question })
-  });
-
-  if (!response.ok || !response.body) {
-    const data = await response.json();
-    setText(answerEl, data.answer || "Backend xatolik berdi.", "");
-    setStatus("ERROR", "error");
-    return;
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  setText(captionEl, question, "");
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-    buffer += decoder.decode(value, { stream: true });
-    renderStreamBuffer(buffer);
-  }
-
-  buffer += decoder.decode();
-  renderStreamBuffer(buffer);
-}
-
-function renderStreamBuffer(buffer) {
-  const normalized = buffer.replace(/\r/g, "");
-  const answerMatch = normalized.match(/ANSWER:\s*([\s\S]*?)(?:\n\s*ANSWER_UZBEK:|\n\s*QUESTION_UZBEK:|$)/i);
-  const answerUzbekMatch = normalized.match(/ANSWER_UZBEK:\s*([\s\S]*?)(?:\n\s*QUESTION_UZBEK:|$)/i);
-  const uzbekMatch = normalized.match(/QUESTION_UZBEK:\s*([\s\S]*?)$/i);
-
-  if (answerMatch) {
-    setText(answerEl, answerMatch[1].trimStart(), "Javob kerak emas deb topildi.");
-  } else {
-    setText(answerEl, "Javob yozilmoqda...", "");
-  }
-
-  if (uzbekMatch) {
-    setText(uzbekEl, normalize(uzbekMatch[1]), "Bu matn savol emas yoki aniq eshitilmadi.");
-  }
-
-  if (answerUzbekMatch) {
-    setText(answerUzbekEl, answerUzbekMatch[1].trimStart(), "Javob tarjimasi kerak emas deb topildi.");
-  }
-}
-
-function startMic() {
-  if (canUseBrowserSpeech()) {
-    startBrowserSpeechMic();
-    return;
-  }
-
-  startRecorderMic();
-}
-
-function startBrowserSpeechMic() {
-  const rec = ensureRecognition();
-  if (!rec) {
-    startRecorderMic();
-    return;
-  }
-  sttMode = "browser";
-  micEnabled = true;
-  listening = true;
-  paused = false;
-  try {
-    rec.start();
-  } catch (_error) {
-    setStatus("LISTENING", "live");
-  }
-}
-
-function stopMic() {
-  micEnabled = false;
-  listening = false;
-  paused = true;
-  window.clearTimeout(silenceTimer);
-  stopBrowserSpeechMic();
-  stopRecorderMic();
-  startBtn.textContent = "START MIC";
-  startBtn.disabled = false;
-  micToggleBtn.disabled = false;
-  micToggleBtn.textContent = "MIC ON";
-  setStatus("MIC OFF", "muted");
-}
-
-function stopBrowserSpeechMic() {
+function stopSpeechRecognition(updateUi = true) {
   if (recognition) {
     try {
       recognition.stop();
-    } catch (_error) {
-      // Ignore duplicate stop calls from mobile browsers.
-    }
+    } catch (_) {}
   }
+  if (updateUi) setListeningUi(false, "Holat: to'xtadi");
 }
 
-async function startRecorderMic() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-    setStatus("HTTPS KERAK", "error");
-    setText(
-      captionEl,
-      "Telefonda microphone uchun HTTPS kerak. Railway deploy URL yoki HTTPS tunnel orqali oching.",
-      ""
-    );
+async function startRecorderFallback() {
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    setStatus("Holat: microphone uchun HTTPS kerak");
     return;
   }
 
-  sttMode = "recorder";
-  micEnabled = true;
-  paused = false;
-  startBtn.textContent = "RECORDING";
-  startBtn.disabled = true;
-  micToggleBtn.disabled = false;
-  micToggleBtn.textContent = "MIC OFF";
-  setSttMode("STT: OpenAI transcription fallback");
-  setStatus("MOBILE MIC", "live");
-
-  try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true
-      }
-    });
-    setupAudioAnalyser(mediaStream);
-    startRecorderSegment();
-    startSilenceMonitor();
-  } catch (error) {
-    setStatus("MIC ERROR", "error");
-    setText(captionEl, `Mikrofon ochilmadi: ${error.message}`, "");
-    stopMic();
-  }
+  mediaStream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+  });
+  setupAnalyser(mediaStream);
+  setListeningUi(true, "Holat: fallback STT yozmoqda...");
+  startRecorder();
 }
 
-function preferredMimeType() {
-  const types = [
-    "audio/webm;codecs=opus",
-    "audio/webm",
-    "audio/mp4",
-    "audio/mpeg"
-  ];
-  return types.find((type) => MediaRecorder.isTypeSupported(type)) || "";
-}
-
-function extensionForMime(type) {
-  if (type.includes("mp4")) {
-    return "mp4";
-  }
-  if (type.includes("mpeg")) {
-    return "mp3";
-  }
-  return "webm";
-}
-
-function setupAudioAnalyser(stream) {
+function setupAnalyser(stream) {
   audioContext = new (window.AudioContext || window.webkitAudioContext)();
   const source = audioContext.createMediaStreamSource(stream);
   analyser = audioContext.createAnalyser();
@@ -381,207 +228,254 @@ function setupAudioAnalyser(stream) {
   source.connect(analyser);
 }
 
-function startRecorderSegment() {
-  if (!micEnabled || !mediaStream) {
-    return;
-  }
-
-  audioChunks = [];
-  heardSpeech = false;
-  recorderStopping = false;
-  segmentStartedAt = Date.now();
-  lastVoiceAt = segmentStartedAt;
-
-  const mimeType = preferredMimeType();
-  mediaRecorder = new MediaRecorder(
-    mediaStream,
-    mimeType ? { mimeType } : undefined
-  );
-
-  mediaRecorder.ondataavailable = (event) => {
-    if (event.data && event.data.size > 0) {
-      audioChunks.push(event.data);
-    }
-  };
-
-  mediaRecorder.onstop = () => {
-    const chunks = audioChunks;
-    const type = mediaRecorder?.mimeType || mimeType || "audio/webm";
-    mediaRecorder = null;
-    handleRecordedSegment(chunks, type);
-  };
-
-  mediaRecorder.start();
+function preferredMimeType() {
+  const choices = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+  return choices.find((type) => MediaRecorder.isTypeSupported(type)) || "";
 }
 
-function startSilenceMonitor() {
-  window.clearInterval(silenceCheckTimer);
-  const samples = new Uint8Array(analyser.frequencyBinCount);
+function startRecorder() {
+  recorderMimeType = preferredMimeType() || "audio/webm";
+  mediaRecorder = new MediaRecorder(
+    mediaStream,
+    recorderMimeType ? { mimeType: recorderMimeType } : undefined
+  );
+  heardSpeech = false;
+  lastVoiceAt = Date.now();
 
-  silenceCheckTimer = window.setInterval(() => {
-    if (!micEnabled || !analyser || !mediaRecorder || mediaRecorder.state !== "recording") {
-      return;
+  mediaRecorder.ondataavailable = (event) => sendBytes(event.data);
+  mediaRecorder.onstop = () => {
+    clearInterval(silenceTimer);
+    if (heardSpeech) {
+      sendJson({
+        type: "end_of_speech",
+        mime_type: recorderMimeType,
+        language: els.language.value
+      });
+    } else {
+      sendJson({ type: "clear_buffer" });
     }
+    if (listening && useRecorderFallback) {
+      setTimeout(startRecorder, 220);
+    }
+  };
 
+  mediaRecorder.start(250);
+  monitorSilence();
+}
+
+function monitorSilence() {
+  const samples = new Uint8Array(analyser.frequencyBinCount);
+  const startedAt = Date.now();
+  silenceTimer = setInterval(() => {
+    if (!mediaRecorder || mediaRecorder.state !== "recording") return;
     analyser.getByteTimeDomainData(samples);
     let sum = 0;
-    for (let i = 0; i < samples.length; i += 1) {
-      const centered = samples[i] - 128;
+    for (const sample of samples) {
+      const centered = sample - 128;
       sum += centered * centered;
     }
-
     const rms = Math.sqrt(sum / samples.length) / 128;
     const now = Date.now();
     if (rms > 0.025) {
       heardSpeech = true;
       lastVoiceAt = now;
-      setStatus("RECORDING", "live");
     }
-
-    const silentEnough = heardSpeech && now - lastVoiceAt > RECORDER_SILENCE_MS;
-    const tooLong = now - segmentStartedAt > RECORDER_MAX_MS;
-    if ((silentEnough || tooLong) && !recorderStopping) {
-      recorderStopping = true;
+    if ((heardSpeech && now - lastVoiceAt > 900) || now - startedAt > 12000) {
       mediaRecorder.stop();
     }
-  }, 80);
+  }, 90);
 }
 
-async function handleRecordedSegment(chunks, mimeType) {
-  if (!micEnabled) {
-    return;
-  }
-
-  if (!heardSpeech) {
-    window.setTimeout(startRecorderSegment, 120);
-    return;
-  }
-
-  const blob = new Blob(chunks, { type: mimeType });
-  if (blob.size < MIN_AUDIO_BYTES) {
-    window.setTimeout(startRecorderSegment, 120);
-    return;
-  }
-
-  setStatus("TRANSCRIBING", "thinking");
-  try {
-    const transcript = await transcribeAudio(blob, mimeType);
-    const text = boostTechTerms(transcript);
-    if (text && text.split(" ").length >= 2) {
-      latestCaption = text;
-      finalTranscript = text;
-      setText(captionEl, text, "");
-      await sendQuestion();
-    }
-  } catch (error) {
-    setStatus("STT ERROR", "error");
-    setText(captionEl, `STT xatosi: ${error.message}`, "");
-  } finally {
-    if (micEnabled) {
-      window.setTimeout(startRecorderSegment, 160);
-    }
-  }
-}
-
-async function transcribeAudio(blob, mimeType) {
-  const formData = new FormData();
-  formData.append("audio", blob, `speech.${extensionForMime(mimeType)}`);
-  formData.append("language", langSelect ? langSelect.value : "en-US");
-
-  const response = await fetch("/api/transcribe", {
-    method: "POST",
-    body: formData
-  });
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error || "Transcription failed");
-  }
-
-  return data.text || "";
-}
-
-function stopRecorderMic() {
-  window.clearInterval(silenceCheckTimer);
-  silenceCheckTimer = null;
-
+function stopRecorderFallback() {
+  clearInterval(silenceTimer);
   if (mediaRecorder && mediaRecorder.state === "recording") {
-    try {
-      mediaRecorder.stop();
-    } catch (_error) {
-      // Ignore duplicate stop calls.
-    }
+    mediaRecorder.stop();
   }
   mediaRecorder = null;
-
   if (mediaStream) {
     mediaStream.getTracks().forEach((track) => track.stop());
-    mediaStream = null;
   }
-
+  mediaStream = null;
   if (audioContext) {
     audioContext.close().catch(() => {});
-    audioContext = null;
   }
-  analyser = null;
+  audioContext = null;
 }
 
-startBtn.addEventListener("click", startMic);
-
-micToggleBtn.addEventListener("click", () => {
-  if (micEnabled) {
-    stopMic();
+function toggleMic() {
+  if (listening) {
+    listening = false;
+    clearTimeout(finalDebounce);
+    stopSpeechRecognition(false);
+    stopRecorderFallback();
+    setListeningUi(false, "Holat: to'xtadi");
   } else {
-    startMic();
+    listening = true;
+    useRecorderFallback = false;
+    sendJson({ type: "language", language: els.language.value });
+    startSpeechRecognition();
   }
-});
+}
 
-clearBtn.addEventListener("click", () => {
-  finalTranscript = "";
-  latestCaption = "";
-  lastSent = "";
-  window.clearTimeout(silenceTimer);
-  setText(captionEl, "", "START MIC bosilgandan keyin HR gaplari shu yerda jonli chiqadi.");
-  setText(uzbekEl, "", "Savol tugagandan keyin tarjima chiqadi.");
-  setText(answerEl, "", "GPT javobi shu oynada chiqadi.");
-  setText(answerUzbekEl, "", "Inglizcha javobning o'zbekcha tarjimasi shu yerda chiqadi.");
-});
+function setListeningUi(active, status) {
+  els.micBtn.classList.toggle("listening", active);
+  els.micBtn.textContent = active ? "ON" : "MIC";
+  els.liveDot.classList.toggle("live", active);
+  setStatus(status);
+}
 
-nowBtn.addEventListener("click", () => {
-  window.clearTimeout(silenceTimer);
-  sendQuestion();
-});
+function setStatus(text) {
+  els.statusText.textContent = text;
+}
 
-if (langSelect) {
-  langSelect.addEventListener("change", () => {
-    if (!recognition) {
-      return;
-    }
-    recognition.lang = langSelect.value;
-    if (listening && !paused) {
-      recognition.stop();
-    }
+function showLoading() {
+  els.answerEn.className = "answer-text shimmer";
+  els.answerUz.className = "answer-text shimmer";
+  els.answerEn.textContent = "Javob tayyorlanmoqda...";
+  els.answerUz.textContent = "Tarjima tayyorlanmoqda...";
+  els.sourceBadge.textContent = "...";
+}
+
+function showAnswer(result) {
+  sessionCount += 1;
+  els.sessionCount.textContent = `Sessiya: ${sessionCount} savol`;
+  els.questionUz.textContent = result.uzbek_question || "";
+  els.questionUz.classList.toggle("empty", !result.uzbek_question);
+  els.sourceBadge.textContent = result.source === "preloaded" ? "TEZKOR" : "AI";
+  const confidence = result.confidence || (result.source === "preloaded" ? 96 : 88);
+  els.scoreEn.style.width = `${confidence}%`;
+  els.scoreUz.style.width = `${confidence}%`;
+  els.answerEn.className = "answer-text";
+  els.answerUz.className = "answer-text";
+  glowPanels();
+  typeWriter(els.answerEn, result.answer_en || "", 12);
+  setTimeout(() => typeWriter(els.answerUz, result.answer_uz || "", 10), 120);
+  setStatus("Holat: tinglayapman...");
+}
+
+function typeWriter(element, text, speed = 12) {
+  clearInterval(typeTimers.get(element));
+  element.textContent = "";
+  element.classList.toggle("empty", !text);
+  let index = 0;
+  const timer = setInterval(() => {
+    element.textContent += text[index] || "";
+    index += 1;
+    if (index >= text.length) clearInterval(timer);
+  }, speed);
+  typeTimers.set(element, timer);
+}
+
+function glowPanels() {
+  document.querySelectorAll(".panel").forEach((panel) => {
+    panel.classList.remove("glow");
+    void panel.offsetWidth;
+    panel.classList.add("glow");
   });
 }
 
-copyBtn.addEventListener("click", async () => {
-  const text = answerEl.textContent.trim();
-  if (!text || answerEl.classList.contains("empty")) {
-    return;
+function clearAll() {
+  accumulatedFinal = "";
+  currentInterim = "";
+  lastSubmitted = "";
+  clearTimeout(finalDebounce);
+  els.questionText.textContent = "HR savoli shu yerda jonli caption bo'lib chiqadi.";
+  els.questionText.className = "question-text empty";
+  els.questionUz.textContent = "Savol tarjimasi shu yerda chiqadi.";
+  els.questionUz.className = "translation empty";
+  els.answerEn.textContent = "GPT-5.5 javobi shu yerda yoziladi.";
+  els.answerEn.className = "answer-text empty";
+  els.answerUz.textContent = "Javobning o'zbekcha tarjimasi shu yerda chiqadi.";
+  els.answerUz.className = "answer-text empty";
+  els.scoreEn.style.width = "0%";
+  els.scoreUz.style.width = "0%";
+  sendJson({ type: "clear_buffer" });
+}
+
+function copyText(id, button) {
+  const text = document.getElementById(id).textContent.trim();
+  if (!text) return;
+  navigator.clipboard.writeText(text);
+  button.textContent = "NUSXALANDI";
+  setTimeout(() => { button.textContent = "NUSXA"; }, 1600);
+}
+
+function updateClock() {
+  els.clock.textContent = new Date().toLocaleTimeString();
+}
+
+function initParticles() {
+  const canvas = els.particles;
+  const ctx = canvas.getContext("2d");
+  const dots = Array.from({ length: 40 }, () => ({
+    x: Math.random() * innerWidth,
+    y: Math.random() * innerHeight,
+    vx: (Math.random() - 0.5) * 0.22,
+    vy: (Math.random() - 0.5) * 0.22
+  }));
+
+  function resize() {
+    canvas.width = innerWidth;
+    canvas.height = innerHeight;
   }
-  await navigator.clipboard.writeText(text);
-  copyBtn.textContent = "COPIED";
-  window.setTimeout(() => {
-    copyBtn.textContent = "COPY ANSWER";
-  }, 1500);
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "rgba(0, 212, 160, 0.40)";
+    ctx.strokeStyle = "rgba(0, 212, 160, 0.10)";
+    for (const dot of dots) {
+      dot.x += dot.vx;
+      dot.y += dot.vy;
+      if (dot.x < 0 || dot.x > canvas.width) dot.vx *= -1;
+      if (dot.y < 0 || dot.y > canvas.height) dot.vy *= -1;
+      ctx.beginPath();
+      ctx.arc(dot.x, dot.y, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < dots.length; i += 1) {
+      for (let j = i + 1; j < dots.length; j += 1) {
+        const dx = dots[i].x - dots[j].x;
+        const dy = dots[i].y - dots[j].y;
+        const distance = Math.hypot(dx, dy);
+        if (distance < 130) {
+          ctx.globalAlpha = (130 - distance) / 130;
+          ctx.beginPath();
+          ctx.moveTo(dots[i].x, dots[i].y);
+          ctx.lineTo(dots[j].x, dots[j].y);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
+    requestAnimationFrame(draw);
+  }
+
+  addEventListener("resize", resize);
+  resize();
+  draw();
+}
+
+els.micBtn.addEventListener("click", toggleMic);
+els.clearBtn.addEventListener("click", clearAll);
+els.language.addEventListener("change", () => {
+  sendJson({ type: "language", language: els.language.value });
+  if (recognition) recognition.lang = els.language.value;
+});
+document.querySelectorAll(".copy-btn").forEach((button) => {
+  button.addEventListener("click", () => copyText(button.dataset.copy, button));
+});
+document.addEventListener("keydown", (event) => {
+  if (event.code === "Space") {
+    event.preventDefault();
+    toggleMic();
+  } else if (event.key.toLowerCase() === "c") {
+    clearAll();
+  } else if (event.key === "Escape" && listening) {
+    toggleMic();
+  }
 });
 
-fetch("/api/health")
-  .then((response) => response.json())
-  .then((data) => {
-    setSttMode(`STT: ${IS_MOBILE ? data.transcribe_model : data.stt_model}`);
-    if (!data.openai_key_configured) {
-      setStatus("API KEY KERAK", "error");
-    }
-  })
-  .catch(() => setStatus("BACKEND?", "error"));
+connectWs();
+initParticles();
+updateClock();
+setInterval(updateClock, 1000);

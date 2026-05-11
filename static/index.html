@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Interview AI</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+  </head>
+  <body>
+    <canvas id="particles" aria-hidden="true"></canvas>
+
+    <main class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="logo">IA</div>
+          <div>
+            <div class="title">INTERVIEW AI</div>
+            <div class="subtitle">Abdulxoliq Mirzayev - NSBH AI Engineer Interview</div>
+          </div>
+        </div>
+
+        <div class="top-actions">
+          <select id="language">
+            <option value="en-US">EN US</option>
+            <option value="en-GB">EN UK</option>
+            <option value="ru-RU">RU</option>
+          </select>
+          <button id="micBtn" class="mic-btn" type="button">MIC</button>
+          <button id="clearBtn" class="icon-btn" type="button">CLR</button>
+        </div>
+      </header>
+
+      <section class="panels">
+        <article class="panel question-panel">
+          <div class="panel-head">
+            <span class="pulse-dot" id="liveDot"></span>
+            <div>
+              <h2>SAVOL</h2>
+              <p id="connection">WebSocket ulanmoqda...</p>
+            </div>
+          </div>
+          <div id="questionText" class="question-text empty">HR savoli shu yerda jonli caption bo'lib chiqadi.</div>
+          <div class="divider"></div>
+          <div class="label">O'ZBEKCHA</div>
+          <div id="questionUz" class="translation empty">Savol tarjimasi shu yerda chiqadi.</div>
+        </article>
+
+        <article class="panel answer-panel">
+          <div class="score"><span id="scoreEn"></span></div>
+          <div class="panel-head">
+            <h2>JAVOB (EN)</h2>
+            <span id="sourceBadge" class="badge">READY</span>
+          </div>
+          <div id="answerEn" class="answer-text empty">GPT-5.5 javobi shu yerda yoziladi.</div>
+          <button class="copy-btn" data-copy="answerEn" type="button">NUSXA</button>
+        </article>
+
+        <article class="panel answer-panel uz-panel">
+          <div class="score"><span id="scoreUz"></span></div>
+          <div class="panel-head">
+            <h2>JAVOB (UZ)</h2>
+            <span class="badge uz">UZ</span>
+          </div>
+          <div id="answerUz" class="answer-text empty">Javobning o'zbekcha tarjimasi shu yerda chiqadi.</div>
+          <button class="copy-btn" data-copy="answerUz" type="button">NUSXA</button>
+        </article>
+      </section>
+
+      <footer class="statusbar">
+        <span id="statusText">Holat: tayyor</span>
+        <span id="sessionCount">Sessiya: 0 savol</span>
+        <span id="clock">--:--:--</span>
+      </footer>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

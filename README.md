@@ -1,15 +1,29 @@
-# Real-Time Interview Assistant
+# Real-Time AI Interview Assistant
 
-Small local web UI for live interviews:
+Production-ready web assistant for Abdulxoliq Mirzayev's AI Engineer interview.
+It works like Google Translate microphone mode: speech appears live, then the
+completed question is answered from the resume and project knowledge base.
 
-1. Browser microphone listens continuously after one click.
-2. HR speech appears as live captions like Google Translate.
-3. After 180-450 ms of silence, the full question goes to GPT-5.5.
-4. The page streams Uzbek translation and a professional English answer based on
-   Abdulxoliq Mirzayev's resume.
-5. It also shows a separate Uzbek translation of the English answer.
+## What It Does
 
-## Setup
+- Browser microphone captures HR speech after one click.
+- Live captions appear immediately with the Web Speech API.
+- Stable final transcript is sent through WebSocket after a short pause.
+- Resume and project questions are answered instantly from `PROJECT_QA`.
+- Other questions are answered with `OPENAI_MODEL`, default `gpt-5.5`.
+- The UI shows three panels: question plus Uzbek translation, English answer,
+  and Uzbek answer.
+- If browser STT is unavailable, MediaRecorder audio is sent to OpenAI
+  transcription fallback.
+
+## Stack
+
+- Backend: Python 3.11, FastAPI, WebSocket, OpenAI SDK
+- Frontend: HTML, CSS, vanilla JavaScript
+- Audio: Web Speech API primary, OpenAI audio transcription fallback
+- Deploy: Dockerfile and `railway.toml` for Railway
+
+## Local Setup
 
 ```powershell
 cd "c:\AI interview\interview_assistant"
@@ -18,40 +32,20 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-If `python` is not installed but `uv` is available:
-
-```powershell
-cd "c:\AI interview\interview_assistant"
-uv run --python 3.12 --with-requirements requirements.txt python main.py
-```
-
-## Configure `.env`
-
-Copy `.env.example` values into `.env`, then replace the API key:
+Create `.env`:
 
 ```env
 OPENAI_API_KEY=sk-your-real-key
 OPENAI_MODEL=gpt-5.5
-OPENAI_FALLBACK_MODEL=gpt-5.4
-OPENAI_MAX_TOKENS=700
-OPENAI_TEMPERATURE=0.25
-OPENAI_REASONING_EFFORT=low
-INTERIM_SILENCE_MS=450
-FINAL_SILENCE_MS=180
-APP_HOST=127.0.0.1
-APP_PORT=7860
-OPEN_BROWSER=1
-STT_MODEL=browser-web-speech + openai-fallback
-TRANSCRIBE_MODEL=gpt-4o-mini-transcribe
-TRANSCRIBE_FALLBACK_MODEL=gpt-4o-transcribe
+OPENAI_FALLBACK_MODELS=gpt-4o,gpt-4o-mini
+TRANSCRIBE_MODEL=whisper-1
+TRANSCRIBE_FALLBACK_MODEL=gpt-4o-mini-transcribe
 ```
 
-## Run
+Run:
 
 ```powershell
-cd "c:\AI interview\interview_assistant"
-.\.venv\Scripts\Activate.ps1
-python main.py
+uvicorn main:app --host 127.0.0.1 --port 7860
 ```
 
 Open:
@@ -60,84 +54,56 @@ Open:
 http://127.0.0.1:7860
 ```
 
-Click `START MIC` in Chrome or Microsoft Edge and allow microphone access.
+Use Chrome or Microsoft Edge for best live captions, then click `MIC`.
 
 ## Mobile Browser
 
-For a phone, do not open `http://127.0.0.1:7860`. On a phone, `127.0.0.1`
-means the phone itself, not your computer.
+Do not open `127.0.0.1` on a phone. That address points to the phone itself.
 
-Best option:
+Use the Railway HTTPS URL after deploy:
 
-1. Deploy to Railway.
-2. Open the Railway `https://...railway.app` URL on the phone.
-3. Tap `START MIC`.
-4. Allow microphone permission.
-
-Phone browsers usually require HTTPS for microphone access. On mobile, the app
-automatically uses the OpenAI transcription fallback because it is more stable
-than mobile Web Speech. Desktop Chrome/Edge still uses live browser captions.
-
-STT modes:
-
-- Desktop: Browser Web Speech API for live captions.
-- Mobile: OpenAI transcription fallback using `gpt-4o-mini-transcribe`.
-
-If you test from the same Wi-Fi without Railway, open your computer IP address,
-for example `http://192.168.1.20:7860`, but many mobile browsers will block
-microphone on plain HTTP. For LAN access, set `APP_HOST=0.0.0.0`; for microphone
-access, use Railway or an HTTPS tunnel.
-
-## GitHub
-
-```powershell
-cd "c:\AI interview"
-git init
-git add interview_assistant .gitignore
-git commit -m "Build real-time interview assistant"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
-git push -u origin main
+```text
+https://your-app.up.railway.app
 ```
 
-Do not commit `.env`. It is already ignored.
+Mobile browsers usually require HTTPS for microphone access. The app can still
+fall back to OpenAI transcription when browser live STT is not stable.
 
 ## Railway Deploy
 
-This project includes:
-
-- `Procfile`
-- `railway.json`
-- `runtime.txt`
-
-Railway environment variables:
+1. Push this folder to GitHub.
+2. Go to Railway, create a new project, and choose "Deploy from GitHub".
+3. Add environment variables:
 
 ```env
 OPENAI_API_KEY=sk-your-real-key
 OPENAI_MODEL=gpt-5.5
-OPENAI_FALLBACK_MODEL=gpt-5.4
-OPENAI_MAX_TOKENS=700
-OPENAI_REASONING_EFFORT=low
-INTERIM_SILENCE_MS=450
-FINAL_SILENCE_MS=180
-OPEN_BROWSER=0
-STT_MODEL=browser-web-speech + openai-fallback
-TRANSCRIBE_MODEL=gpt-4o-mini-transcribe
-TRANSCRIBE_FALLBACK_MODEL=gpt-4o-transcribe
+OPENAI_FALLBACK_MODELS=gpt-4o,gpt-4o-mini
+TRANSCRIBE_MODEL=whisper-1
+TRANSCRIBE_FALLBACK_MODEL=gpt-4o-mini-transcribe
 ```
 
-Do not set `APP_HOST` on Railway. Railway provides `PORT` automatically, and
-`main.py` binds to `0.0.0.0` in cloud mode.
+Railway uses `railway.toml` and the Dockerfile automatically. Healthcheck:
+
+```text
+/health
+```
+
+## GitHub Commands
+
+```powershell
+cd "c:\AI interview\interview_assistant"
+git add -A
+git commit -m "Build FastAPI real-time interview assistant"
+git push origin main
+```
 
 ## Notes
 
-- Live captions use the browser Web Speech API, so Chrome/Edge is recommended.
-- For Russian interview questions, choose `RU` in the language selector.
-- `MIC OFF` fully stops microphone recognition; `MIC ON` starts it again.
-- GPT answer generation uses `OPENAI_MODEL`, default `gpt-5.5`.
-- Answer text streams into the UI, so it starts appearing before the full
-  response is complete.
-- If GPT-5.5 is not available on your API account, the code falls back to
-  `OPENAI_FALLBACK_MODEL`.
-- The deploy version does not depend on PyAudio or Tkinter, which avoids common
-  Windows and Railway install errors.
+- `.env` is ignored and must not be committed.
+- GPT answer and translation use `OPENAI_MODEL`, default `gpt-5.5`.
+- Raw audio transcription uses the OpenAI audio transcription endpoint. The
+  default model is `whisper-1` because it is the stable STT endpoint model.
+- The project answer bank includes STT, Whisper, Common Voice, WER 10 percent,
+  RAG, AI agents, n8n, X-Med, logistics, Docker/MLOps, API integrations,
+  PyTorch/TensorFlow, prompting, and recommendation questions.
