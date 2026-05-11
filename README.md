@@ -25,11 +25,36 @@ completed question is answered from the resume and project knowledge base.
 
 ## Local Setup
 
+Recommended on Windows:
+
+```powershell
+cd "c:\AI interview\interview_assistant"
+.\run.bat
+```
+
+or:
+
+```powershell
+cd "c:\AI interview\interview_assistant"
+powershell -ExecutionPolicy Bypass -File .\run.ps1
+```
+
+You do not need `pip` or `uvicorn` commands in PATH. The script uses `uv` to
+install dependencies and run the app.
+
+If `uv` is missing, install it once:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Manual setup, only if Python and pip are installed:
+
 ```powershell
 cd "c:\AI interview\interview_assistant"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 Create `.env`:
@@ -45,7 +70,7 @@ TRANSCRIBE_FALLBACK_MODELS=gpt-4o-mini-transcribe,gpt-4o-transcribe,whisper-1
 Run:
 
 ```powershell
-uvicorn main:app --host 127.0.0.1 --port 7860
+python -m uvicorn main:app --host 127.0.0.1 --port 7860
 ```
 
 Open:
