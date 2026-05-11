@@ -69,21 +69,20 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     audio_buffer.clear()
                     continue
 
-                await websocket.send_json({"type": "transcribing"})
+                segment_audio = bytes(audio_buffer)
+                audio_buffer.clear()
+                await websocket.send_json({"type": "transcribing", "model": stt.model})
                 try:
                     text = await stt.transcribe(
-                        audio_bytes=bytes(audio_buffer),
+                        audio_bytes=segment_audio,
                         mime_type=data.get("mime_type", "audio/webm"),
                         language=data.get("language", language),
                     )
                 except Exception as exc:
-                    audio_buffer.clear()
                     await websocket.send_json(
                         {"type": "error", "message": str(exc)[:180]}
                     )
                     continue
-                else:
-                    audio_buffer.clear()
 
                 if len(text.split()) >= 2:
                     await websocket.send_json({"type": "transcript", "text": text})

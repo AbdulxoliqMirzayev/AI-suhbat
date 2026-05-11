@@ -8,19 +8,19 @@ completed question is answered from the resume and project knowledge base.
 
 - Browser microphone captures HR speech after one click.
 - Live captions appear immediately with the Web Speech API.
-- Stable final transcript is sent through WebSocket after a short pause.
+- Final accurate transcript comes from OpenAI STT after HR stops speaking.
 - Resume and project questions are answered instantly from `PROJECT_QA`.
 - Other questions are answered with `OPENAI_MODEL`, default `gpt-5.5`.
 - The UI shows three panels: question plus Uzbek translation, English answer,
   and Uzbek answer.
-- If browser STT is unavailable, MediaRecorder audio is sent to OpenAI
-  transcription fallback.
+- Web Speech is used only for live captions; MediaRecorder audio is always sent
+  to OpenAI STT for the final transcript.
 
 ## Stack
 
 - Backend: Python 3.11, FastAPI, WebSocket, OpenAI SDK
 - Frontend: HTML, CSS, vanilla JavaScript
-- Audio: Web Speech API primary, OpenAI audio transcription fallback
+- Audio: Web Speech API live captions, OpenAI STT final transcription
 - Deploy: Dockerfile and `railway.toml` for Railway
 
 ## Local Setup
@@ -38,8 +38,8 @@ Create `.env`:
 OPENAI_API_KEY=sk-your-real-key
 OPENAI_MODEL=gpt-5.5
 OPENAI_FALLBACK_MODELS=gpt-4o,gpt-4o-mini
-TRANSCRIBE_MODEL=whisper-1
-TRANSCRIBE_FALLBACK_MODEL=gpt-4o-mini-transcribe
+TRANSCRIBE_MODEL=gpt-5.5-transcribe
+TRANSCRIBE_FALLBACK_MODELS=gpt-4o-mini-transcribe,gpt-4o-transcribe,whisper-1
 ```
 
 Run:
@@ -66,8 +66,8 @@ Use the Railway HTTPS URL after deploy:
 https://your-app.up.railway.app
 ```
 
-Mobile browsers usually require HTTPS for microphone access. The app can still
-fall back to OpenAI transcription when browser live STT is not stable.
+Mobile browsers usually require HTTPS for microphone access. Live captions use
+browser support when available; final STT still goes through OpenAI.
 
 ## Railway Deploy
 
@@ -79,8 +79,8 @@ fall back to OpenAI transcription when browser live STT is not stable.
 OPENAI_API_KEY=sk-your-real-key
 OPENAI_MODEL=gpt-5.5
 OPENAI_FALLBACK_MODELS=gpt-4o,gpt-4o-mini
-TRANSCRIBE_MODEL=whisper-1
-TRANSCRIBE_FALLBACK_MODEL=gpt-4o-mini-transcribe
+TRANSCRIBE_MODEL=gpt-5.5-transcribe
+TRANSCRIBE_FALLBACK_MODELS=gpt-4o-mini-transcribe,gpt-4o-transcribe,whisper-1
 ```
 
 Railway uses `railway.toml` and the Dockerfile automatically. Healthcheck:
@@ -102,8 +102,8 @@ git push origin main
 
 - `.env` is ignored and must not be committed.
 - GPT answer and translation use `OPENAI_MODEL`, default `gpt-5.5`.
-- Raw audio transcription uses the OpenAI audio transcription endpoint. The
-  default model is `whisper-1` because it is the stable STT endpoint model.
+- Raw audio transcription uses `TRANSCRIBE_MODEL`, default
+  `gpt-5.5-transcribe`, with automatic fallback models for Railway stability.
 - The project answer bank includes STT, Whisper, Common Voice, WER 10 percent,
   RAG, AI agents, n8n, X-Med, logistics, Docker/MLOps, API integrations,
   PyTorch/TensorFlow, prompting, and recommendation questions.

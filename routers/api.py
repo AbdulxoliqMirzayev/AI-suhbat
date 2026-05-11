@@ -20,7 +20,8 @@ async def api_health() -> dict[str, object]:
         "openai_key_configured": bool(os.getenv("OPENAI_API_KEY")),
         "answer_model": gpt_service.model,
         "stt_model": stt_service.model,
-        "fallback_stt_model": stt_service.fallback_model,
+        "stt_models": stt_service.models,
+        "fallback_stt_models": stt_service.fallback_model,
     }
 
 
