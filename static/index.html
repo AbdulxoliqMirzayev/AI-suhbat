@@ -3,77 +3,53 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Interview AI</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <title>Interview Assistant</title>
     <link rel="stylesheet" href="/static/style.css">
   </head>
   <body>
-    <canvas id="particles" aria-hidden="true"></canvas>
-
     <main class="app">
       <header class="topbar">
-        <div class="brand">
-          <div class="logo">IA</div>
-          <div>
-            <div class="title">INTERVIEW AI</div>
-            <div class="subtitle">Abdulxoliq Mirzayev - NSBH AI Engineer Interview</div>
-          </div>
+        <div>
+          <h1>Interview Assistant</h1>
+          <p id="statusText">Ready. Click MIC ON and allow microphone.</p>
         </div>
-
-        <div class="top-actions">
-          <select id="language">
-            <option value="en-US">EN US</option>
-            <option value="en-GB">EN UK</option>
-            <option value="ru-RU">RU</option>
-          </select>
-          <button id="micBtn" class="mic-btn" type="button">MIC</button>
-          <button id="clearBtn" class="icon-btn" type="button">CLR</button>
+        <div class="actions">
+          <button id="micBtn" class="primary-btn" type="button">MIC ON</button>
+          <button id="clearBtn" type="button">CLEAR</button>
         </div>
       </header>
 
-      <section class="panels">
-        <article class="panel question-panel">
-          <div class="panel-head">
-            <span class="pulse-dot" id="liveDot"></span>
-            <div>
-              <h2>SAVOL</h2>
-              <p id="connection">WebSocket ulanmoqda...</p>
+      <section class="layout">
+        <article class="panel live-panel">
+          <div class="panel-title">
+            <span id="liveDot" class="dot"></span>
+            <h2>LIVE CAPTION</h2>
+          </div>
+          <div id="questionText" class="big-text muted">
+            HR question appears here while speaking.
+          </div>
+          <p id="connection" class="small-text">Connecting...</p>
+        </article>
+
+        <section class="side">
+          <article class="panel">
+            <h2>SAVOL TARJIMASI (UZ)</h2>
+            <div id="questionUz" class="normal-text muted">
+              Savolning o'zbekcha tarjimasi shu yerda chiqadi.
             </div>
-          </div>
-          <div id="questionText" class="question-text empty">HR savoli shu yerda jonli caption bo'lib chiqadi.</div>
-          <div class="divider"></div>
-          <div class="label">O'ZBEKCHA</div>
-          <div id="questionUz" class="translation empty">Savol tarjimasi shu yerda chiqadi.</div>
-        </article>
+          </article>
 
-        <article class="panel answer-panel">
-          <div class="score"><span id="scoreEn"></span></div>
-          <div class="panel-head">
-            <h2>JAVOB (EN)</h2>
-            <span id="sourceBadge" class="badge">READY</span>
-          </div>
-          <div id="answerEn" class="answer-text empty">GPT-5.5 javobi shu yerda yoziladi.</div>
-          <button class="copy-btn" data-copy="answerEn" type="button">NUSXA</button>
-        </article>
-
-        <article class="panel answer-panel uz-panel">
-          <div class="score"><span id="scoreUz"></span></div>
-          <div class="panel-head">
-            <h2>JAVOB (UZ)</h2>
-            <span class="badge uz">UZ</span>
-          </div>
-          <div id="answerUz" class="answer-text empty">Javobning o'zbekcha tarjimasi shu yerda chiqadi.</div>
-          <button class="copy-btn" data-copy="answerUz" type="button">NUSXA</button>
-        </article>
+          <article class="panel answer-panel">
+            <div class="answer-head">
+              <h2>ENGLISH ANSWER</h2>
+              <button id="copyBtn" class="copy-btn" type="button">COPY</button>
+            </div>
+            <div id="answerEn" class="answer-text muted">
+              Short professional answer appears here.
+            </div>
+          </article>
+        </section>
       </section>
-
-      <footer class="statusbar">
-        <span id="statusText">Holat: tayyor</span>
-        <span id="sessionCount">Sessiya: 0 savol</span>
-        <span id="clock">--:--:--</span>
-      </footer>
     </main>
 
     <script src="/static/app.js"></script>

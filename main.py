@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -39,3 +40,21 @@ async def root() -> FileResponse:
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "model": "gpt-5.5"}
+
+
+def main() -> None:
+    import uvicorn
+
+    host = os.getenv("APP_HOST", "127.0.0.1")
+    port = int(os.getenv("PORT") or os.getenv("APP_PORT", "7860"))
+    display_host = "127.0.0.1" if host == "0.0.0.0" else host
+
+    print("Interview Assistant ishga tushdi.")
+    print(f"URL: http://{display_host}:{port}")
+    print("Chrome yoki Edge brauzerida oching, MIC ON tugmasini bosing.")
+
+    uvicorn.run("main:app", host=host, port=port, reload=False)
+
+
+if __name__ == "__main__":
+    main()

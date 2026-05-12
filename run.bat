@@ -27,4 +27,4 @@ if errorlevel 1 (
 
 echo Interview Assistant ishga tushmoqda...
 echo URL: http://127.0.0.1:%APP_PORT%
-uv run --python 3.11 --with-requirements requirements.txt uvicorn main:app --host %APP_HOST% --port %APP_PORT%
+uv run --python 3.11 --with-requirements requirements.txt python main.py

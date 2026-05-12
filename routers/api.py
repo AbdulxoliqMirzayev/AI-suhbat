@@ -29,7 +29,7 @@ async def api_health() -> dict[str, object]:
 async def answer(payload: dict[str, str]) -> dict[str, object]:
     question = (payload.get("question") or "").strip()
     if len(question.split()) < 2:
-        return {"uzbek_question": None, "answer_en": None, "answer_uz": None}
+        return {"uzbek_question": None, "answer_en": None}
     return await gpt_service.get_answer(question)
 
 

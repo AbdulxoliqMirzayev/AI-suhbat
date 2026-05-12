@@ -29,7 +29,7 @@ class GPTService:
     async def get_answer(self, question: str) -> dict[str, Any]:
         question = question.strip()
         if len(question.split()) < 2:
-            return {"uzbek_question": None, "answer_en": None, "answer_uz": None}
+            return {"uzbek_question": None, "answer_en": None}
 
         project_match = await self._project_match(question)
         if project_match:
@@ -62,7 +62,6 @@ class GPTService:
         return {
             "uzbek_question": "Savol tarjima qilinmadi.",
             "answer_en": f"Sorry, I need a moment. Error: {str(last_error)[:60]}",
-            "answer_uz": "Kechirasiz, menga bir oz vaqt kerak.",
             "source": "error",
         }
 
@@ -74,7 +73,6 @@ class GPTService:
                 return {
                     "uzbek_question": uzbek_question,
                     "answer_en": qa["answer_en"],
-                    "answer_uz": qa["answer_uz"],
                     "source": "preloaded",
                     "matched_project": key,
                     "confidence": 96,
@@ -97,8 +95,8 @@ class GPTService:
         }
 
         variants = [
-            {"max_completion_tokens": 360, "reasoning_effort": "low"},
-            {"max_tokens": 360},
+            {"max_completion_tokens": 220, "reasoning_effort": "low"},
+            {"max_tokens": 220},
         ]
         last_error: Exception | None = None
 
@@ -130,7 +128,6 @@ class GPTService:
         normalized = {
             "uzbek_question": self._clean(result.get("uzbek_question")),
             "answer_en": self._clean(result.get("answer_en")),
-            "answer_uz": self._clean(result.get("answer_uz")),
             "source": result.get("source", "gpt"),
             "confidence": int(result.get("confidence", 88) or 88),
         }

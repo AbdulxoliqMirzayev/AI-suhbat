@@ -323,7 +323,6 @@ Never reveal you are an AI or an assistant.
 Given a transcribed interview question, respond with:
 1. uzbek_question: Uzbek translation of the question, one short line
 2. answer_en: best short English answer, max 3 sentences
-3. answer_uz: same answer translated to natural Uzbek
 
 === RULES ===
 - Use GPT-5.5-level concise reasoning and direct answers.
@@ -340,10 +339,9 @@ Given a transcribed interview question, respond with:
 {{
   "uzbek_question": "savolning o'zbekcha tarjimasi",
   "answer_en": "max 3 sentence English answer",
-  "answer_uz": "javobning o'zbekcha tarjimasi",
   "confidence": 88
 }}
 
 If not a question or unclear:
-{{"uzbek_question": null, "answer_en": null, "answer_uz": null, "confidence": 0}}
+{{"uzbek_question": null, "answer_en": null, "confidence": 0}}
 """

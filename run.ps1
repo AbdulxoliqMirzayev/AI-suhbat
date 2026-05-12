@@ -28,4 +28,4 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 Write-Host "Interview Assistant ishga tushmoqda..." -ForegroundColor Cyan
 Write-Host "URL: $Url" -ForegroundColor Green
 
-uv run --python 3.11 --with-requirements requirements.txt uvicorn main:app --host $HostAddress --port $Port
+uv run --python 3.11 --with-requirements requirements.txt python main.py
